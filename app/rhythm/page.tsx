@@ -5,12 +5,17 @@ import type { ElementId, ElementLayer } from '@/lib/rhythmTypes'
 import { useAudioEngine } from '@/hooks/useAudioEngine'
 import { useElementSynth } from '@/hooks/useElementSynth'
 import { useCameraMotion } from '@/hooks/useCameraMotion'
+import { useRecorder } from '@/hooks/useRecorder'
 import Visualizer from '@/components/rhythm/Visualizer'
 import ElementMixer from '@/components/rhythm/ElementMixer'
 import CameraMode from '@/components/rhythm/CameraMode'
 
 let layerIdCounter = 0
 function nextId() { return `layer-${++layerIdCounter}` }
+
+function fmtDuration(s: number) {
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
 
 export default function RhythmPage() {
   const [mode, setMode] = useState<'mixer' | 'camera'>('mixer')
@@ -22,8 +27,9 @@ export default function RhythmPage() {
   const { setMotionForAll } = useElementSynth({ layers, audioCtx, masterGain })
   const { videoRef, startCamera, stopCamera, isActive: cameraActive, motionMetrics, motionGridRef, error: cameraError } =
     useCameraMotion()
+  const { startRecording, stopRecording, isRecording, duration } =
+    useRecorder({ audioCtx, masterGain })
 
-  // Forward motion to all active synth instances
   useEffect(() => {
     if (cameraActive) setMotionForAll(motionMetrics)
   }, [motionMetrics, cameraActive, setMotionForAll])
@@ -59,11 +65,7 @@ export default function RhythmPage() {
       {/* Header */}
       <header className="flex items-center justify-between px-4 py-3 border-b border-[#1c1c1c] gap-3">
         <div className="flex items-center gap-2 min-w-0">
-          <a
-            href="/"
-            className="text-xs shrink-0 transition-colors"
-            style={{ color: '#6e6a64' }}
-          >
+          <a href="/" className="text-xs shrink-0 transition-colors" style={{ color: '#6e6a64' }}>
             ← back
           </a>
           <span className="text-[#1c1c1c] shrink-0">/</span>
@@ -72,22 +74,54 @@ export default function RhythmPage() {
           </span>
         </div>
 
-        {/* Mode toggle */}
-        <div className="flex items-center gap-1 p-1 rounded-lg shrink-0" style={{ background: '#0f0f0f', border: '1px solid #1c1c1c' }}>
-          {(['mixer', 'camera'] as const).map(m => (
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Record button — only shown after engine starts */}
+          {isReady && (
             <button
-              key={m}
-              onClick={() => setMode(m)}
-              className="px-3 py-1 rounded-md text-xs transition-all whitespace-nowrap"
-              style={{
-                background: mode === m ? 'rgba(212,169,106,0.15)' : 'transparent',
-                color: mode === m ? '#d4a96a' : '#6e6a64',
-                border: mode === m ? '1px solid rgba(212,169,106,0.3)' : '1px solid transparent',
+              onClick={isRecording ? stopRecording : startRecording}
+              className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs transition-all"
+              style={isRecording ? {
+                background: 'rgba(239,68,68,0.12)',
+                border: '1px solid rgba(239,68,68,0.35)',
+                color: '#f87171',
+              } : {
+                background: 'rgba(212,169,106,0.08)',
+                border: '1px solid rgba(212,169,106,0.2)',
+                color: '#6e6a64',
               }}
             >
-              {m === 'mixer' ? '♩ mix' : '📷 cam'}
+              {isRecording ? (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-400 animate-pulse" />
+                  <span>{fmtDuration(duration)}</span>
+                  <span style={{ color: '#6e6a64' }}>stop</span>
+                </>
+              ) : (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#6e6a64' }} />
+                  <span>rec</span>
+                </>
+              )}
             </button>
-          ))}
+          )}
+
+          {/* Mode toggle */}
+          <div className="flex items-center gap-1 p-1 rounded-lg" style={{ background: '#0f0f0f', border: '1px solid #1c1c1c' }}>
+            {(['mixer', 'camera'] as const).map(m => (
+              <button
+                key={m}
+                onClick={() => setMode(m)}
+                className="px-3 py-1 rounded-md text-xs transition-all whitespace-nowrap"
+                style={{
+                  background: mode === m ? 'rgba(212,169,106,0.15)' : 'transparent',
+                  color: mode === m ? '#d4a96a' : '#6e6a64',
+                  border: mode === m ? '1px solid rgba(212,169,106,0.3)' : '1px solid transparent',
+                }}
+              >
+                {m === 'mixer' ? '♩ mix' : '📷 cam'}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
 
@@ -100,17 +134,14 @@ export default function RhythmPage() {
       {mode === 'mixer' && cameraActive && (
         <div
           className="flex items-center gap-2 px-4 py-1.5 text-xs border-b border-[#1c1c1c]"
-          style={{ background: 'rgba(212,169,106,0.05)' }}
+          style={{ background: 'rgba(212,169,106,0.04)' }}
         >
-          <span
-            className="w-1.5 h-1.5 rounded-full animate-pulse"
-            style={{ background: '#d4a96a' }}
-          />
+          <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: '#d4a96a' }} />
           <span style={{ color: '#d4a96a' }}>camera active</span>
           <span style={{ color: '#6e6a64' }}>· motion {Math.round(motionMetrics.overall * 100)}%</span>
           <button
             onClick={() => setMode('camera')}
-            className="ml-auto text-xs transition-colors"
+            className="ml-auto text-xs"
             style={{ color: '#6e6a64' }}
           >
             view →
@@ -157,20 +188,21 @@ export default function RhythmPage() {
               </h1>
               <p className="text-sm leading-relaxed" style={{ color: '#6e6a64' }}>
                 layer natural sounds into a personal soundscape.<br />
-                enable the camera and your movement shapes the music in real time.
+                your movement shapes the audio in real time. record and export.
               </p>
             </div>
 
-            <div className="flex flex-col gap-2 w-full text-xs" style={{ color: '#3a3832' }}>
-              <div className="flex items-center gap-2">
-                <span>🌊</span><span style={{ color: '#6e6a64' }}>tap elements to layer sounds</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span>📷</span><span style={{ color: '#6e6a64' }}>wave your hand → shapes intensity</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span>🎚️</span><span style={{ color: '#6e6a64' }}>adjust volume + pan per layer</span>
-              </div>
+            <div className="flex flex-col gap-2.5 w-full">
+              {[
+                ['🌊', 'tap elements to layer sounds'],
+                ['📷', 'enable camera — wave your hand to shape intensity'],
+                ['⏺', 'hit rec to capture and download your composition'],
+              ].map(([icon, text]) => (
+                <div key={text} className="flex items-start gap-2.5 text-left">
+                  <span className="text-sm shrink-0 mt-0.5">{icon}</span>
+                  <span className="text-xs" style={{ color: '#6e6a64' }}>{text}</span>
+                </div>
+              ))}
             </div>
 
             <button
@@ -185,7 +217,7 @@ export default function RhythmPage() {
               begin
             </button>
             <p className="text-[10px]" style={{ color: '#3a3832' }}>
-              initialises audio · no files downloaded
+              pure web audio · no files loaded · recordings stay on your device
             </p>
           </div>
         </div>
