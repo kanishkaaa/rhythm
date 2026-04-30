@@ -45,7 +45,14 @@ export default function ElementLayerRow({ layer, onVolumeChange, onPanChange, on
           onChange={e => onPanChange(layer.id, parseFloat(e.target.value))}
           className="flex-1 accent-[#d4a96a]"
           style={{
-            background: `linear-gradient(to right, #1c1c1c 50%, #d4a96a 50%)`,
+            background: (() => {
+              const pct = ((layer.pan + 1) / 2) * 100
+              if (layer.pan < 0)
+                return `linear-gradient(to right, #1c1c1c ${pct}%, #d4a96a ${pct}%, #d4a96a 50%, #1c1c1c 50%)`
+              if (layer.pan > 0)
+                return `linear-gradient(to right, #1c1c1c 50%, #d4a96a 50%, #d4a96a ${pct}%, #1c1c1c ${pct}%)`
+              return '#1c1c1c'
+            })(),
           }}
         />
       </div>

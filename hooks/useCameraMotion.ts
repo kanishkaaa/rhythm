@@ -54,7 +54,6 @@ export function useCameraMotion() {
 
         let allChanged = 0
         let topChanged = 0, bottomChanged = 0, leftChanged = 0, rightChanged = 0
-        let topTotal = 0, bottomTotal = 0, leftTotal = 0, rightTotal = 0
 
         for (let i = 0; i < total; i++) {
           const off = i * 4
@@ -63,22 +62,13 @@ export function useCameraMotion() {
             allChanged++
             const x = i % W
             const y = Math.floor(i / W)
-            if (y < H / 3) { topChanged++; }
-            else { bottomChanged++ }
-            if (x < W / 3) { leftChanged++ }
-            else if (x > (W * 2) / 3) { rightChanged++ }
-            if (y < H / 3) topTotal++
-            if (y >= (H * 2) / 3) bottomTotal++
-            if (x < W / 3) leftTotal++
-            if (x >= (W * 2) / 3) rightTotal++
-          }
-          if (i % W === 0) {
-            const y = Math.floor(i / W)
-            if (y < H / 3) topTotal = 0
+            if (y < H / 3) topChanged++
+            else if (y >= (H * 2) / 3) bottomChanged++
+            if (x < W / 3) leftChanged++
+            else if (x >= (W * 2) / 3) rightChanged++
           }
         }
 
-        // Recount zone totals properly
         const topPixels = W * Math.floor(H / 3)
         const bottomPixels = W * Math.floor(H / 3)
         const sidePixels = Math.floor(W / 3) * H
