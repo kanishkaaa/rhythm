@@ -17,13 +17,13 @@ export default function RhythmPage() {
   const [layers, setLayers] = useState<ElementLayer[]>([])
   const [isStarted, setIsStarted] = useState(false)
 
-  const { startEngine, stopEngine, resumeIfSuspended, audioCtx, masterGain, analyser, isReady } =
+  const { startEngine, resumeIfSuspended, audioCtx, masterGain, analyser, isReady } =
     useAudioEngine()
   const { setMotionForAll } = useElementSynth({ layers, audioCtx, masterGain })
   const { videoRef, startCamera, stopCamera, isActive: cameraActive, motionMetrics, error: cameraError } =
     useCameraMotion()
 
-  // Forward motion to synth instances
+  // Forward motion to all active synth instances
   useEffect(() => {
     if (cameraActive) setMotionForAll(motionMetrics)
   }, [motionMetrics, cameraActive, setMotionForAll])
@@ -57,32 +57,35 @@ export default function RhythmPage() {
       onClick={resumeIfSuspended}
     >
       {/* Header */}
-      <header className="flex items-center justify-between px-4 py-3 border-b border-[#1c1c1c]">
-        <div className="flex items-center gap-2">
+      <header className="flex items-center justify-between px-4 py-3 border-b border-[#1c1c1c] gap-3">
+        <div className="flex items-center gap-2 min-w-0">
           <a
             href="/"
-            className="text-xs text-[#6e6a64] hover:text-[#ede8df] transition-colors"
+            className="text-xs shrink-0 transition-colors"
+            style={{ color: '#6e6a64' }}
           >
             ← back
           </a>
-          <span className="text-[#1c1c1c]">/</span>
-          <span className="text-sm font-medium">kanishka. <span className="text-[#d4a96a]">/ rhythm</span></span>
+          <span className="text-[#1c1c1c] shrink-0">/</span>
+          <span className="text-sm font-medium truncate">
+            kanishka. <span style={{ color: '#d4a96a' }}>/ rhythm</span>
+          </span>
         </div>
 
         {/* Mode toggle */}
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-[#0f0f0f] border border-[#1c1c1c]">
+        <div className="flex items-center gap-1 p-1 rounded-lg shrink-0" style={{ background: '#0f0f0f', border: '1px solid #1c1c1c' }}>
           {(['mixer', 'camera'] as const).map(m => (
             <button
               key={m}
               onClick={() => setMode(m)}
-              className={[
-                'px-3 py-1 rounded-md text-xs transition-all',
-                mode === m
-                  ? 'bg-[#d4a96a]/15 text-[#d4a96a] border border-[#d4a96a]/30'
-                  : 'text-[#6e6a64] hover:text-[#ede8df]',
-              ].join(' ')}
+              className="px-3 py-1 rounded-md text-xs transition-all whitespace-nowrap"
+              style={{
+                background: mode === m ? 'rgba(212,169,106,0.15)' : 'transparent',
+                color: mode === m ? '#d4a96a' : '#6e6a64',
+                border: mode === m ? '1px solid rgba(212,169,106,0.3)' : '1px solid transparent',
+              }}
             >
-              {m === 'mixer' ? '♩ mixer' : '📷 camera'}
+              {m === 'mixer' ? '♩ mix' : '📷 cam'}
             </button>
           ))}
         </div>
@@ -93,11 +96,35 @@ export default function RhythmPage() {
         <Visualizer analyser={isReady ? analyser : null} layers={layers} />
       </div>
 
+      {/* Camera-active strip when in mixer mode */}
+      {mode === 'mixer' && cameraActive && (
+        <div
+          className="flex items-center gap-2 px-4 py-1.5 text-xs border-b border-[#1c1c1c]"
+          style={{ background: 'rgba(212,169,106,0.05)' }}
+        >
+          <span
+            className="w-1.5 h-1.5 rounded-full animate-pulse"
+            style={{ background: '#d4a96a' }}
+          />
+          <span style={{ color: '#d4a96a' }}>camera active</span>
+          <span style={{ color: '#6e6a64' }}>· motion {Math.round(motionMetrics.overall * 100)}%</span>
+          <button
+            onClick={() => setMode('camera')}
+            className="ml-auto text-xs transition-colors"
+            style={{ color: '#6e6a64' }}
+          >
+            view →
+          </button>
+        </div>
+      )}
+
       {/* Main content */}
       <main className="flex-1 p-4">
         {mode === 'mixer' ? (
           <ElementMixer
             layers={layers}
+            motionMetrics={cameraActive ? motionMetrics : undefined}
+            cameraActive={cameraActive}
             onAdd={handleAdd}
             onVolumeChange={handleVolumeChange}
             onPanChange={handlePanChange}
@@ -117,32 +144,45 @@ export default function RhythmPage() {
 
       {/* Begin overlay */}
       {!isStarted && (
-        <div className="fixed inset-0 flex items-center justify-center z-50" style={{ background: 'rgba(7,7,7,0.92)' }}>
-          <div className="flex flex-col items-center gap-6 text-center px-8">
-            <div className="flex flex-col gap-1">
-              <h1 className="text-2xl font-light tracking-wide" style={{ color: '#ede8df' }}>rhythm</h1>
-              <p className="text-xs" style={{ color: '#6e6a64' }}>
-                layer natural sounds into music
+        <div
+          className="fixed inset-0 flex items-center justify-center z-50 px-6"
+          style={{ background: 'rgba(7,7,7,0.95)' }}
+        >
+          <div className="flex flex-col items-center gap-6 text-center max-w-xs w-full">
+            <div className="flex flex-col gap-2">
+              <h1 className="text-2xl font-light tracking-wide" style={{ color: '#ede8df' }}>
+                rhythm
+              </h1>
+              <p className="text-sm leading-relaxed" style={{ color: '#6e6a64' }}>
+                layer natural sounds into a personal soundscape.<br />
+                enable the camera and your movement shapes the music in real time.
               </p>
             </div>
+
+            <div className="flex flex-col gap-2 w-full text-xs" style={{ color: '#3a3832' }}>
+              <div className="flex items-center gap-2">
+                <span>🌊</span><span style={{ color: '#6e6a64' }}>tap elements to layer sounds</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span>📷</span><span style={{ color: '#6e6a64' }}>wave your hand → shapes intensity</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span>🎚️</span><span style={{ color: '#6e6a64' }}>adjust volume + pan per layer</span>
+              </div>
+            </div>
+
             <button
               onClick={handleBegin}
-              className="px-8 py-3 rounded-xl text-sm tracking-widest uppercase transition-all"
+              className="px-10 py-3 rounded-xl text-sm tracking-widest uppercase transition-all w-full"
               style={{
                 background: 'rgba(212,169,106,0.1)',
                 border: '1px solid rgba(212,169,106,0.4)',
                 color: '#d4a96a',
               }}
-              onMouseEnter={e => {
-                ;(e.currentTarget as HTMLButtonElement).style.background = 'rgba(212,169,106,0.2)'
-              }}
-              onMouseLeave={e => {
-                ;(e.currentTarget as HTMLButtonElement).style.background = 'rgba(212,169,106,0.1)'
-              }}
             >
               begin
             </button>
-            <p className="text-[10px]" style={{ color: '#6e6a64' }}>
+            <p className="text-[10px]" style={{ color: '#3a3832' }}>
               initialises audio · no files downloaded
             </p>
           </div>

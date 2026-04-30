@@ -92,7 +92,8 @@ function buildWalking(ctx: AudioContext, dest: AudioNode): SynthInstance {
     setVolume(v) { gainNode.gain.value = v },
     setPan(p) { panNode.pan.value = p },
     setMotion(m: MotionMetrics) {
-      const newBpm = 60 + Math.round(m.overall * 80)
+      // dramatic range: slow stroll → sprint
+      const newBpm = Math.round(40 + m.overall * 140)
       if (Math.abs(newBpm - bpm) > 2) {
         bpm = newBpm
         if (intervalId) clearInterval(intervalId)
@@ -127,13 +128,18 @@ function buildSea(ctx: AudioContext, dest: AudioNode): SynthInstance {
   lfo.connect(lfoDepth)
   lfoDepth.connect(gainNode.gain)
 
+  let baseVolume = 1
+
   return {
     start() { noise.start(); lfo.start() },
     stop() { try { noise.stop(); lfo.stop() } catch {} },
-    setVolume(v) { gainNode.gain.value = v },
+    setVolume(v) { baseVolume = v; gainNode.gain.value = v },
     setPan(p) { panNode.pan.value = p },
     setMotion(m: MotionMetrics) {
-      lfo.frequency.value = 0.05 + m.overall * 0.15
+      // rough sea: faster choppier waves + filter opens up
+      lfo.frequency.value = 0.04 + m.overall * 0.5
+      lfoDepth.gain.value = 0.2 + m.overall * 0.7
+      bp.frequency.value = 400 + m.overall * 1200
     },
   }
 }
@@ -175,52 +181,88 @@ function buildTrees(ctx: AudioContext, dest: AudioNode): SynthInstance {
     stop() { try { noise1.stop(); noise2.stop(); lfo.stop() } catch {} },
     setVolume(v) { gainNode.gain.value = v },
     setPan(p) { panNode.pan.value = p },
+    setMotion(m: MotionMetrics) {
+      // wind picking up: faster tremolo + more rustle
+      lfo.frequency.value = 0.1 + m.overall * 4
+      lfoDepth.gain.value = 0.1 + m.overall * 0.7
+    },
   }
 }
 
 // ─── BIRDS ──────────────────────────────────────────────────────────────────
+// Two-part chirps with vibrato + triangle waves for natural warmth
 
 function buildBirds(ctx: AudioContext, dest: AudioNode): SynthInstance {
   const { gainNode, panNode } = buildGainPan(ctx, dest)
-  const pitches = [2093, 2349, 2637, 2960, 3136]
+
+  // Four call types: low warble, mid trill, high tweet, bright tweet
+  const callSets = [
+    [523, 659],   // C5, E5 — warm low call
+    [784, 1047],  // G5, C6 — mid whistle
+    [1319, 1568], // E6, G6 — clear chirp
+    [2093, 2637], // C7, E7 — bright tweet
+  ]
+
   let stopped = false
-  let motionTopZone = 0
+  let motionLevel = 0
   let timeouts: ReturnType<typeof setTimeout>[] = []
+
+  function tone(freq: number, startOffset: number, dur: number, amp: number) {
+    const osc = ctx.createOscillator()
+    osc.type = 'triangle'
+    osc.frequency.value = freq
+
+    // subtle vibrato
+    const vib = ctx.createOscillator(); vib.type = 'sine'; vib.frequency.value = 7 + Math.random() * 3
+    const vibDepth = ctx.createGain(); vibDepth.gain.value = freq * 0.015
+    vib.connect(vibDepth); vibDepth.connect(osc.frequency)
+
+    // second harmonic for body
+    const harm = ctx.createOscillator(); harm.type = 'sine'; harm.frequency.value = freq * 2
+    const harmGain = ctx.createGain(); harmGain.gain.value = 0.15
+
+    const env = ctx.createGain(); env.gain.value = 0
+    osc.connect(env); harm.connect(harmGain); harmGain.connect(env)
+    env.connect(gainNode)
+
+    const now = ctx.currentTime + startOffset
+    // slight upward pitch sweep on attack
+    osc.frequency.setValueAtTime(freq * 0.96, now)
+    osc.frequency.linearRampToValueAtTime(freq * 1.04, now + dur * 0.4)
+    osc.frequency.linearRampToValueAtTime(freq, now + dur)
+
+    env.gain.setValueAtTime(0, now)
+    env.gain.linearRampToValueAtTime(amp, now + 0.012)
+    env.gain.setValueAtTime(amp, now + dur * 0.6)
+    env.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.02)
+
+    osc.start(now); osc.stop(now + dur + 0.05)
+    vib.start(now); vib.stop(now + dur + 0.05)
+    harm.start(now); harm.stop(now + dur + 0.05)
+  }
 
   function chirp() {
     if (stopped) return
-    const count = 1 + Math.floor(Math.random() * 3)
-    for (let i = 0; i < count; i++) {
-      const delay = i * 120
-      const t = setTimeout(() => {
-        if (stopped) return
-        const baseFreq = pitches[Math.floor(Math.random() * pitches.length)]
-        const osc = ctx.createOscillator()
-        osc.type = 'sine'
-        osc.frequency.value = baseFreq
-        const env = ctx.createGain()
-        env.gain.value = 0
-        const hp = ctx.createBiquadFilter()
-        hp.type = 'highpass'
-        hp.frequency.value = 1000
-        osc.connect(env); env.connect(hp); hp.connect(gainNode)
 
-        const now = ctx.currentTime
-        osc.frequency.setValueAtTime(baseFreq, now)
-        osc.frequency.linearRampToValueAtTime(baseFreq + 200, now + 0.08)
-        env.gain.setValueAtTime(0, now)
-        env.gain.linearRampToValueAtTime(0.6 + motionTopZone * 0.3, now + 0.01)
-        env.gain.exponentialRampToValueAtTime(0.001, now + 0.12)
-        osc.start(now)
-        osc.stop(now + 0.15)
-      }, delay)
-      timeouts.push(t)
-    }
+    const [f1, f2] = callSets[Math.floor(Math.random() * callSets.length)]
+    const dur = 0.06 + Math.random() * 0.08
+    const gap = 0.02 + Math.random() * 0.04
+    const amp = 0.4 + Math.random() * 0.3
 
-    const density = 1 + motionTopZone * 2
-    const next = 800 + Math.random() * (3500 / density - 800)
-    const t2 = setTimeout(chirp, next)
-    timeouts.push(t2)
+    // first note
+    tone(f1, 0, dur, amp)
+    // second note (slightly higher/lower for natural call)
+    const ratio = Math.random() > 0.5 ? 1.05 : 0.95
+    tone(f2 * ratio, dur + gap, dur * 0.8, amp * 0.8)
+
+    // occasionally a third grace note
+    if (Math.random() > 0.6) tone(f1 * 1.08, (dur + gap) * 2, dur * 0.5, amp * 0.5)
+
+    // next chirp: denser when motion detected
+    const minGap = Math.max(300, 600 - motionLevel * 450)
+    const maxGap = Math.max(minGap + 200, 2800 - motionLevel * 2200)
+    const t = setTimeout(chirp, minGap + Math.random() * (maxGap - minGap))
+    timeouts.push(t)
   }
 
   return {
@@ -232,7 +274,10 @@ function buildBirds(ctx: AudioContext, dest: AudioNode): SynthInstance {
     },
     setVolume(v) { gainNode.gain.value = v },
     setPan(p) { panNode.pan.value = p },
-    setMotion(m: MotionMetrics) { motionTopZone = m.topZone },
+    setMotion(m: MotionMetrics) {
+      // motion makes birds louder and more frequent
+      motionLevel = m.overall
+    },
   }
 }
 
@@ -241,20 +286,15 @@ function buildBirds(ctx: AudioContext, dest: AudioNode): SynthInstance {
 function buildCoffee(ctx: AudioContext, dest: AudioNode): SynthInstance {
   const { gainNode, panNode } = buildGainPan(ctx, dest)
   let stopped = false
+  let stirRate = 500
   let timeouts: ReturnType<typeof setTimeout>[] = []
 
   function tink() {
     if (stopped) return
     const now = ctx.currentTime
-
-    const osc1 = ctx.createOscillator()
-    osc1.type = 'sine'
-    osc1.frequency.value = 1800
-    const osc2 = ctx.createOscillator()
-    osc2.type = 'sine'
-    osc2.frequency.value = 3600
-    const env = ctx.createGain()
-    env.gain.value = 0
+    const osc1 = ctx.createOscillator(); osc1.type = 'sine'; osc1.frequency.value = 1800
+    const osc2 = ctx.createOscillator(); osc2.type = 'sine'; osc2.frequency.value = 3600
+    const env = ctx.createGain(); env.gain.value = 0
     osc1.connect(env); osc2.connect(env); env.connect(gainNode)
     env.gain.setValueAtTime(0, now)
     env.gain.linearRampToValueAtTime(0.4, now + 0.005)
@@ -266,23 +306,19 @@ function buildCoffee(ctx: AudioContext, dest: AudioNode): SynthInstance {
   function hiss() {
     if (stopped) return
     const noise = makeNoise(ctx)
-    const bp = ctx.createBiquadFilter()
-    bp.type = 'bandpass'
-    bp.frequency.value = 3000
-    bp.Q.value = 2.5
-    const hissGain = ctx.createGain()
-    hissGain.gain.value = 0.15
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3000; bp.Q.value = 2.5
+    const hissGain = ctx.createGain(); hissGain.gain.value = 0.15
     noise.connect(bp); bp.connect(hissGain); hissGain.connect(gainNode)
     noise.start()
-    const t = setTimeout(() => { try { noise.stop() } catch {} }, 400)
+    const t = setTimeout(() => { try { noise.stop() } catch {} }, Math.min(stirRate * 0.7, 400))
     timeouts.push(t)
   }
 
   function cycle() {
     if (stopped) return
     tink()
-    setTimeout(() => { if (!stopped) hiss() }, 250)
-    const t = setTimeout(cycle, 500)
+    setTimeout(() => { if (!stopped) hiss() }, stirRate * 0.5)
+    const t = setTimeout(cycle, stirRate)
     timeouts.push(t)
   }
 
@@ -295,6 +331,10 @@ function buildCoffee(ctx: AudioContext, dest: AudioNode): SynthInstance {
     },
     setVolume(v) { gainNode.gain.value = v },
     setPan(p) { panNode.pan.value = p },
+    setMotion(m: MotionMetrics) {
+      // faster stirring with motion
+      stirRate = Math.round(150 + (1 - m.overall) * 450)
+    },
   }
 }
 
@@ -304,6 +344,8 @@ function buildRain(ctx: AudioContext, dest: AudioNode): SynthInstance {
   const { gainNode, panNode } = buildGainPan(ctx, dest)
   let stopped = false
   let timeouts: ReturnType<typeof setTimeout>[] = []
+  let dropInterval = 150
+  let baseVolume = 1
 
   const noise1 = makeNoise(ctx)
   const bp1 = ctx.createBiquadFilter(); bp1.type = 'bandpass'; bp1.frequency.value = 2000
@@ -323,16 +365,15 @@ function buildRain(ctx: AudioContext, dest: AudioNode): SynthInstance {
   function drop() {
     if (stopped) return
     const now = ctx.currentTime
-    const osc = ctx.createOscillator()
-    osc.type = 'sine'
-    osc.frequency.value = 1200 + Math.random() * 1200
+    const osc = ctx.createOscillator(); osc.type = 'sine'
+    osc.frequency.value = 1000 + Math.random() * 1600
     const env = ctx.createGain(); env.gain.value = 0
     osc.connect(env); env.connect(gainNode)
     env.gain.setValueAtTime(0, now)
     env.gain.linearRampToValueAtTime(0.3, now + 0.002)
     env.gain.exponentialRampToValueAtTime(0.001, now + 0.025)
     osc.start(now); osc.stop(now + 0.03)
-    const t = setTimeout(drop, 80 + Math.random() * 220)
+    const t = setTimeout(drop, dropInterval * (0.5 + Math.random()))
     timeouts.push(t)
   }
 
@@ -343,8 +384,14 @@ function buildRain(ctx: AudioContext, dest: AudioNode): SynthInstance {
       timeouts.forEach(t => clearTimeout(t))
       try { noise1.stop(); noise2.stop(); noise3.stop() } catch {}
     },
-    setVolume(v) { gainNode.gain.value = v },
+    setVolume(v) { baseVolume = v; gainNode.gain.value = v },
     setPan(p) { panNode.pan.value = p },
+    setMotion(m: MotionMetrics) {
+      // heavy downpour: drops 10× more frequent, noise layer louder
+      dropInterval = Math.round(20 + (1 - m.overall) * 280)
+      g1.gain.value = 0.35 + m.overall * 0.5
+      g2.gain.value = 0.25 + m.overall * 0.4
+    },
   }
 }
 
@@ -359,12 +406,12 @@ function buildWind(ctx: AudioContext, dest: AudioNode): SynthInstance {
   noise.connect(bp); bp.connect(lp); lp.connect(gainNode)
 
   const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 0.04
-  const lfoDepth = ctx.createGain(); lfoDepth.gain.value = 0.6
+  const lfoDepth = ctx.createGain(); lfoDepth.gain.value = 0.5
   lfo.connect(lfoDepth); lfoDepth.connect(gainNode.gain)
 
   const noise2 = makeNoise(ctx)
   const whistle = ctx.createBiquadFilter(); whistle.type = 'bandpass'; whistle.frequency.value = 800; whistle.Q.value = 8
-  const wGain = ctx.createGain(); wGain.gain.value = 0.08
+  const wGain = ctx.createGain(); wGain.gain.value = 0.06
   noise2.connect(whistle); whistle.connect(wGain); wGain.connect(gainNode)
 
   return {
@@ -372,6 +419,13 @@ function buildWind(ctx: AudioContext, dest: AudioNode): SynthInstance {
     stop() { try { noise.stop(); noise2.stop(); lfo.stop() } catch {} },
     setVolume(v) { gainNode.gain.value = v },
     setPan(p) { panNode.pan.value = p },
+    setMotion(m: MotionMetrics) {
+      // gale: gust cycle speeds up, filter opens, whistle louder
+      lfo.frequency.value = 0.02 + m.overall * 0.8
+      lfoDepth.gain.value = 0.2 + m.overall * 0.75
+      bp.frequency.value = 250 + m.overall * 500
+      wGain.gain.value = 0.04 + m.overall * 0.25
+    },
   }
 }
 
@@ -380,6 +434,8 @@ function buildWind(ctx: AudioContext, dest: AudioNode): SynthInstance {
 function buildFire(ctx: AudioContext, dest: AudioNode): SynthInstance {
   const { gainNode, panNode } = buildGainPan(ctx, dest)
   let stopped = false
+  let crackleRate = 350
+  let crackleAmp = 0.35
   let timeouts: ReturnType<typeof setTimeout>[] = []
 
   const pink = makePinkNoise(ctx)
@@ -389,17 +445,16 @@ function buildFire(ctx: AudioContext, dest: AudioNode): SynthInstance {
   function crackle() {
     if (stopped) return
     const now = ctx.currentTime
-    const osc = ctx.createOscillator()
-    osc.type = 'sawtooth'
-    osc.frequency.value = 80 + Math.random() * 100
+    const osc = ctx.createOscillator(); osc.type = 'sawtooth'
+    osc.frequency.value = 60 + Math.random() * 140
     const env = ctx.createGain(); env.gain.value = 0
-    const peak = ctx.createBiquadFilter(); peak.type = 'peaking'; peak.frequency.value = 1000; peak.gain.value = 6
+    const peak = ctx.createBiquadFilter(); peak.type = 'peaking'; peak.frequency.value = 900 + Math.random() * 400; peak.gain.value = 8
     osc.connect(env); env.connect(peak); peak.connect(gainNode)
     env.gain.setValueAtTime(0, now)
-    env.gain.linearRampToValueAtTime(0.35, now + 0.003)
+    env.gain.linearRampToValueAtTime(crackleAmp, now + 0.003)
     env.gain.exponentialRampToValueAtTime(0.001, now + 0.03)
     osc.start(now); osc.stop(now + 0.04)
-    const t = setTimeout(crackle, 100 + Math.random() * 500)
+    const t = setTimeout(crackle, crackleRate * Math.random())
     timeouts.push(t)
   }
 
@@ -412,6 +467,12 @@ function buildFire(ctx: AudioContext, dest: AudioNode): SynthInstance {
     },
     setVolume(v) { gainNode.gain.value = v },
     setPan(p) { panNode.pan.value = p },
+    setMotion(m: MotionMetrics) {
+      // roaring fire: faster crackles, louder, more pink noise
+      crackleRate = Math.round(30 + (1 - m.overall) * 570)
+      crackleAmp = 0.25 + m.overall * 0.6
+      pinkGain.gain.value = 0.4 + m.overall * 0.5
+    },
   }
 }
 
@@ -434,7 +495,6 @@ function buildHeartbeat(ctx: AudioContext, dest: AudioNode): SynthInstance {
     const now = ctx.currentTime
     const lookahead = 0.1
 
-    // lub
     const osc1 = ctx.createOscillator(); osc1.type = 'sine'; osc1.frequency.value = 60
     const env1 = ctx.createGain(); env1.gain.value = 0
     osc1.connect(env1); env1.connect(filter)
@@ -445,7 +505,6 @@ function buildHeartbeat(ctx: AudioContext, dest: AudioNode): SynthInstance {
     env1.gain.exponentialRampToValueAtTime(0.001, now + lookahead + 0.12)
     osc1.start(now + lookahead); osc1.stop(now + lookahead + 0.15)
 
-    // dub
     const osc2 = ctx.createOscillator(); osc2.type = 'sine'; osc2.frequency.value = 60
     const env2 = ctx.createGain(); env2.gain.value = 0
     osc2.connect(env2); env2.connect(filter)
@@ -469,7 +528,8 @@ function buildHeartbeat(ctx: AudioContext, dest: AudioNode): SynthInstance {
     setVolume(v) { gainNode.gain.value = v },
     setPan(p) { panNode.pan.value = p },
     setMotion(m: MotionMetrics) {
-      const newBpm = Math.round(50 + m.overall * 50)
+      // panic to rest: 40–150 BPM
+      const newBpm = Math.round(40 + m.overall * 110)
       if (Math.abs(newBpm - bpm) > 2) {
         bpm = newBpm
         if (intervalId) clearInterval(intervalId)
@@ -498,6 +558,11 @@ function buildBreath(ctx: AudioContext, dest: AudioNode): SynthInstance {
     stop() { try { noise.stop(); lfo.stop() } catch {} },
     setVolume(v) { gainNode.gain.value = v },
     setPan(p) { panNode.pan.value = p },
+    setMotion(m: MotionMetrics) {
+      // heavy breathing: faster + higher breath filter
+      lfo.frequency.value = 0.1 + m.overall * 1.2
+      bp.frequency.value = 600 + m.overall * 800
+    },
   }
 }
 
@@ -520,6 +585,11 @@ function buildHand(ctx: AudioContext, dest: AudioNode): SynthInstance {
     stop() { try { noise.stop(); sub.stop() } catch {} },
     setVolume(v) { gainNode.gain.value = v * 0.2 },
     setPan(p) { panNode.pan.value = p },
+    setMotion(m: MotionMetrics) {
+      // hand motion directly drives the rumble intensity
+      gainNode.gain.value = 0.05 + m.overall * 0.6
+      bp.frequency.value = 120 + m.overall * 200
+    },
   }
 }
 
@@ -538,3 +608,8 @@ export const synthProfiles: Record<ElementId, SynthProfile> = {
   breath: { label: 'breath', emoji: '🫁', build: buildBreath },
   hand: { label: 'hand', emoji: '🤚', build: buildHand },
 }
+
+// which elements visibly respond to motion (for UI badges)
+export const motionReactive: Set<ElementId> = new Set<ElementId>([
+  'walking', 'sea', 'trees', 'birds', 'coffee', 'rain', 'wind', 'fire', 'heartbeat', 'breath', 'hand',
+])
