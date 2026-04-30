@@ -20,7 +20,7 @@ export default function RhythmPage() {
   const { startEngine, resumeIfSuspended, audioCtx, masterGain, analyser, isReady } =
     useAudioEngine()
   const { setMotionForAll } = useElementSynth({ layers, audioCtx, masterGain })
-  const { videoRef, startCamera, stopCamera, isActive: cameraActive, motionMetrics, error: cameraError } =
+  const { videoRef, startCamera, stopCamera, isActive: cameraActive, motionMetrics, motionGridRef, error: cameraError } =
     useCameraMotion()
 
   // Forward motion to all active synth instances
@@ -135,6 +135,8 @@ export default function RhythmPage() {
             videoRef={videoRef}
             isActive={cameraActive}
             motionMetrics={motionMetrics}
+            motionGridRef={motionGridRef}
+            layers={layers}
             error={cameraError}
             onStart={startCamera}
             onStop={stopCamera}

@@ -8,6 +8,9 @@ const DIFF_THRESHOLD = 25
 const SMOOTH_A = 0.7
 const SMOOTH_B = 0.3
 
+export const GRID_COLS = 16
+export const GRID_ROWS = 12
+
 const DEFAULT_METRICS: MotionMetrics = { overall: 0, topZone: 0, bottomZone: 0, leftZone: 0, rightZone: 0 }
 
 export function useCameraMotion() {
@@ -19,13 +22,16 @@ export function useCameraMotion() {
   const lastTickRef = useRef<number>(0)
   const streamRef = useRef<MediaStream | null>(null)
 
+  // Grid is a ref (not state) so the drawing RAF in CameraMode reads it without triggering re-renders
+  const motionGridRef = useRef<number[]>(new Array(GRID_COLS * GRID_ROWS).fill(0))
+
   const [isActive, setIsActive] = useState(false)
   const [motionMetrics, setMotionMetrics] = useState<MotionMetrics>({ ...DEFAULT_METRICS })
   const [error, setError] = useState<string | null>(null)
 
   const processFrame = useCallback(() => {
     rafRef.current = requestAnimationFrame((timestamp) => {
-      if (timestamp - lastTickRef.current < 100) {
+      if (timestamp - lastTickRef.current < 80) {
         processFrame()
         return
       }
@@ -55,6 +61,10 @@ export function useCameraMotion() {
         let allChanged = 0
         let topChanged = 0, bottomChanged = 0, leftChanged = 0, rightChanged = 0
 
+        const cellW = W / GRID_COLS
+        const cellH = H / GRID_ROWS
+        const rawGrid = new Float32Array(GRID_COLS * GRID_ROWS)
+
         for (let i = 0; i < total; i++) {
           const off = i * 4
           const diff = Math.abs(d[off] - p[off]) + Math.abs(d[off + 1] - p[off + 1]) + Math.abs(d[off + 2] - p[off + 2])
@@ -62,13 +72,19 @@ export function useCameraMotion() {
             allChanged++
             const x = i % W
             const y = Math.floor(i / W)
+
             if (y < H / 3) topChanged++
             else if (y >= (H * 2) / 3) bottomChanged++
             if (x < W / 3) leftChanged++
             else if (x >= (W * 2) / 3) rightChanged++
+
+            const cellX = Math.min(Math.floor(x / cellW), GRID_COLS - 1)
+            const cellY = Math.min(Math.floor(y / cellH), GRID_ROWS - 1)
+            rawGrid[cellY * GRID_COLS + cellX]++
           }
         }
 
+        // Zone metrics
         const topPixels = W * Math.floor(H / 3)
         const bottomPixels = W * Math.floor(H / 3)
         const sidePixels = Math.floor(W / 3) * H
@@ -90,7 +106,6 @@ export function useCameraMotion() {
           rightZone: s.rightZone * SMOOTH_A + raw.rightZone * SMOOTH_B,
         }
 
-        // Dead zone snap
         const snapped: MotionMetrics = {
           overall: next.overall < DEAD_ZONE ? 0 : next.overall,
           topZone: next.topZone < DEAD_ZONE ? 0 : next.topZone,
@@ -101,6 +116,16 @@ export function useCameraMotion() {
 
         smoothedRef.current = snapped
         setMotionMetrics({ ...snapped })
+
+        // Smooth grid and write to ref (no state update needed — drawn by CameraMode's own RAF)
+        const cellPixels = cellW * cellH
+        const prevGrid = motionGridRef.current
+        const nextGrid: number[] = new Array(GRID_COLS * GRID_ROWS)
+        for (let i = 0; i < nextGrid.length; i++) {
+          const rawVal = Math.min(rawGrid[i] / cellPixels * 8, 1)
+          nextGrid[i] = prevGrid[i] * 0.65 + rawVal * 0.35
+        }
+        motionGridRef.current = nextGrid
       }
 
       prevFrameRef.current = current
@@ -112,7 +137,7 @@ export function useCameraMotion() {
     setError(null)
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 320, height: 240 },
+        video: { width: 320, height: 240, facingMode: 'user' },
       })
       streamRef.current = stream
       const video = videoRef.current
@@ -141,9 +166,10 @@ export function useCameraMotion() {
     streamRef.current = null
     prevFrameRef.current = null
     smoothedRef.current = { ...DEFAULT_METRICS }
+    motionGridRef.current = new Array(GRID_COLS * GRID_ROWS).fill(0)
     setMotionMetrics({ ...DEFAULT_METRICS })
     setIsActive(false)
   }, [])
 
-  return { videoRef, startCamera, stopCamera, isActive, motionMetrics, error }
+  return { videoRef, startCamera, stopCamera, isActive, motionMetrics, motionGridRef, error }
 }
